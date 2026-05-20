@@ -10,6 +10,10 @@ cd "$DEPLOY_DIR"
 echo "==> Pulling latest from main..."
 git pull origin main
 
+if [ ! -f "$DEPLOY_DIR/.env" ]; then
+  echo "WARNING: .env not found — copy .env.example to .env and fill in email credentials"
+fi
+
 echo "==> Installing dependencies..."
 npm install --omit=dev
 

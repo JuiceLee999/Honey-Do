@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const { Database } = require('node-sqlite3-wasm');
 const bcrypt = require('bcryptjs');
@@ -7,14 +8,32 @@ const path = require('path');
 const fs = require('fs');
 const rateLimit = require('express-rate-limit');
 const helmet = require('helmet');
-const nodemailer = require('nodemailer');
+const https = require('https');
 
-const mailer = nodemailer.createTransport({
-  host:   process.env.EMAIL_HOST,
-  port:   Number(process.env.EMAIL_PORT) || 587,
-  secure: process.env.EMAIL_SECURE === 'true',
-  auth:   { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-});
+function sendBrevoEmail({ to, subject, text, html }) {
+  return new Promise((resolve, reject) => {
+    const body = Buffer.from(JSON.stringify({
+      sender:      { name: 'Honey-Do', email: process.env.EMAIL_FROM },
+      to:          [{ email: to }],
+      subject,
+      textContent: text,
+      htmlContent: html,
+    }));
+    const req = https.request({
+      hostname: 'api.brevo.com',
+      path:     '/v3/smtp/email',
+      method:   'POST',
+      headers:  { 'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json', 'Content-Length': body.length },
+    }, res => {
+      let data = '';
+      res.on('data', chunk => data += chunk);
+      res.on('end', () => res.statusCode < 300 ? resolve() : reject(new Error(`Brevo ${res.statusCode}: ${data}`)));
+    });
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -210,8 +229,7 @@ router.post('/api/forgot-password', resetLimiter, async (req, res) => {
     const host     = req.headers['x-forwarded-host']  || req.get('host');
     const resetUrl = `${proto}://${host}${BASE}?reset=${rawToken}`;
 
-    mailer.sendMail({
-      from:    process.env.EMAIL_FROM || process.env.EMAIL_USER,
+    sendBrevoEmail({
       to:      email,
       subject: 'Password reset — Honey-Do',
       text:    `You requested a password reset for your Honey-Do account.\n\nClick the link below to set a new password. This link expires in 1 hour.\n\n${resetUrl}\n\nIf you didn't request this, ignore this email.`,
