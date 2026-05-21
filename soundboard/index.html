@@ -45,6 +45,32 @@
     color: #fff;
   }
   .brand span { color: #aaa; font-weight: 400; font-size: 13px; margin-left: 6px; }
+  .btn-stop {
+    background: #8a1a1a;
+    color: #fff;
+    border: none;
+    padding: 7px 14px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    transition: filter 0.1s;
+  }
+  .btn-stop:hover { filter: brightness(1.4); }
+  .btn-random {
+    background: #2a5a2a;
+    color: #fff;
+    border: none;
+    padding: 7px 14px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    transition: filter 0.1s;
+  }
+  .btn-random:hover { filter: brightness(1.4); }
   #search {
     flex: 1;
     max-width: 340px;
@@ -140,6 +166,8 @@
 
 <header>
   <div class="brand">🔊 JuicyWare <span>Soundboard</span></div>
+  <button class="btn-stop" onclick="stopAll()">⏹ Stop All</button>
+  <button class="btn-random" onclick="playRandom()">🎲 Random</button>
   <input type="search" id="search" placeholder="Search sounds…" autocomplete="off">
 </header>
 
@@ -396,13 +424,33 @@ const TABS = [
 // ─────────────────────────────────────────────
 //  Audio
 // ─────────────────────────────────────────────
+const activeAudio = [];
+
 function playSound(file, btn) {
   const audio = new Audio('sounds/' + encodeURIComponent(file));
+  activeAudio.push(audio);
   audio.play().catch(() => {});
   btn.classList.remove('playing');
-  void btn.offsetWidth; // reflow to restart animation
+  void btn.offsetWidth;
   btn.classList.add('playing');
-  audio.addEventListener('ended', () => btn.classList.remove('playing'));
+  audio.addEventListener('ended', () => {
+    btn.classList.remove('playing');
+    const i = activeAudio.indexOf(audio);
+    if (i !== -1) activeAudio.splice(i, 1);
+  });
+}
+
+function stopAll() {
+  activeAudio.forEach(a => { a.pause(); a.currentTime = 0; });
+  activeAudio.length = 0;
+  document.querySelectorAll('.btn.playing').forEach(b => b.classList.remove('playing'));
+}
+
+function playRandom() {
+  const all = TABS.flatMap(t => t.groups.flatMap(g => g.sounds.map(s => ({ ...s, color: g.color }))));
+  const pick = all[Math.floor(Math.random() * all.length)];
+  const tempBtn = document.createElement('button');
+  playSound(pick.file, tempBtn);
 }
 
 // ─────────────────────────────────────────────
