@@ -452,6 +452,7 @@ router.delete('/api/account', verifyToken, async (req, res) => {
 });
 
 app.use(BASE, router);
+app.use('/sb', express.static(path.join(__dirname, 'soundboard')));
 
 app.listen(PORT, () => {
   console.log(`Honey-Do running → http://localhost:${PORT} (base: ${BASE})`);

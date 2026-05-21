@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JuicyWare Soundboard</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0e0e0e;
+    --surface: #181818;
+    --surface2: #222;
+    --border: #2e2e2e;
+    --text: #e8e8e8;
+    --muted: #666;
+    --radius: 7px;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    min-height: 100vh;
+  }
+
+  /* ── Header ── */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 20px;
+  }
+  .brand {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    color: #fff;
+  }
+  .brand span { color: #aaa; font-weight: 400; font-size: 13px; margin-left: 6px; }
+  #search {
+    flex: 1;
+    max-width: 340px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 7px 12px;
+    border-radius: 20px;
+    font-size: 13px;
+    outline: none;
+  }
+  #search:focus { border-color: #555; }
+  #search::placeholder { color: var(--muted); }
+
+  /* ── Tabs ── */
+  #tabs {
+    display: flex;
+    gap: 2px;
+    padding: 0 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  #tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    padding: 10px 16px;
+    cursor: pointer;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 500;
+    transition: color 0.15s;
+    user-select: none;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: #fff; border-bottom-color: #fff; }
+
+  /* ── Content ── */
+  #content { padding: 20px; }
+
+  /* ── Search results ── */
+  #search-results { display: none; }
+  #search-results.visible { display: block; }
+  .search-hit-group { margin-bottom: 20px; }
+  .search-hit-group h3 { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+
+  /* ── Tab panel ── */
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* ── Groups layout ── */
+  .groups { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .group { min-width: 160px; flex: 1 1 160px; max-width: 240px; }
+  .group-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 6px;
+    padding-left: 2px;
+  }
+
+  /* ── Single-col tab (Tech, Laughs, etc.) ── */
+  .group.wide { max-width: 280px; }
+
+  /* ── Button ── */
+  .btn {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 7px 10px;
+    margin-bottom: 3px;
+    border: none;
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: 12px;
+    font-family: inherit;
+    font-weight: 500;
+    line-height: 1.3;
+    color: rgba(255,255,255,0.92);
+    transition: filter 0.1s, transform 0.08s;
+  }
+  .btn:hover { filter: brightness(1.35); }
+  .btn:active { transform: scale(0.97); filter: brightness(1.6); }
+  @keyframes played { 0%,100% { filter: brightness(1); } 50% { filter: brightness(2); } }
+  .btn.playing { animation: played 0.25s ease-out; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">🔊 JuicyWare <span>Soundboard</span></div>
+  <input type="search" id="search" placeholder="Search sounds…" autocomplete="off">
+</header>
+
+<nav id="tabs"></nav>
+
+<main id="content">
+  <div id="search-results"></div>
+  <div id="panels"></div>
+</main>
+
+<script>
+// ─────────────────────────────────────────────
+//  Sound data
+// ─────────────────────────────────────────────
+const TABS = [
+  {
+    id: 'body', label: '💨 Bodily Noises',
+    groups: [
+      { label: 'Flatulence', color: '#2a5410', sounds: [
+        { label: 'Long Vegan Fart',  file: 'vegan-fart-voice-022-12155.mp3' },
+        { label: 'Vegan Fart',       file: 'wet-fart-6139.WAV' },
+        { label: 'Bad Chili',        file: 'bad-chili-fartwav-14462.mp3' },
+        { label: 'Poot',             file: 'beans-the-musical-112825.mp3' },
+        { label: 'So Human',         file: 'human-sounds-fart-2-80367.mp3' },
+        { label: 'Just Farting',     file: 'farting-85780.mp3' },
+        { label: 'Fart Series',      file: 'fart-series-fatulance-small-000313_0414s3-26504.mp3' },
+      ]},
+      { label: 'Vomit', color: '#7a6215', sounds: [
+        { label: 'Delayed Puking',   file: 'DELAYED_PUKE.mp3' },
+        { label: 'Female Puking',    file: 'PUKE1.mp3' },
+        { label: 'Female Puking 2',  file: 'PUKE2.mp3' },
+        { label: 'Violent Puking',   file: 'PUKE_SPIT.mp3' },
+        { label: 'Gloppy Puking',    file: 'VIOLENT-PUKE.mp3' },
+        { label: 'Vomit',            file: 'vomit-101863.mp3' },
+        { label: 'Gag',              file: 'gagging-101086.mp3' },
+        { label: 'Hard Gag',         file: 'Gtg-gggh.mp3' },
+        { label: 'Gurgle',           file: 'gargle-sound-effect-27-11506.mp3' },
+      ]},
+      { label: 'Burp', color: '#7a6800', sounds: [
+        { label: 'Burp',             file: 'belch-108051.mp3' },
+        { label: 'Big Burp',         file: 'big-burp-47933.mp3' },
+        { label: 'Monster Burp',     file: 'monster-burping-38355.mp3' },
+        { label: 'Huge Burp',        file: 'huge-burping-95490.mp3' },
+        { label: 'Choking',          file: 'zombie-choking-44937.mp3' },
+      ]},
+      { label: 'Mouth Stuff', color: '#1e6b30', sounds: [
+        { label: 'Munching',         file: 'munching-food-73994.mp3' },
+        { label: 'Chewing',          file: 'CHEWING.mp3' },
+        { label: 'Heavy Swallow',    file: 'heavy_swallowwav-14682.mp3' },
+        { label: 'Lapping',          file: 'dog-drinking-20232.mp3' },
+        { label: 'Yawn Stretch',     file: 'man-stretches-and-yawns-2468.wav' },
+        { label: 'Yawn Heavy',       file: 'man-yawning-heavily-2276.wav' },
+        { label: 'Adult Yawn',       file: 'yawn-of-adult-man-2267.wav' },
+      ]},
+      { label: 'Other Body', color: '#7a2855', sounds: [
+        { label: 'Slaps',            file: 'slaps-14665.mp3' },
+        { label: 'Punch',            file: 'face-punch-91909.mp3' },
+        { label: 'Faping',           file: '035354_softfapwav-66921.mp3' },
+        { label: 'Aaah Aaah!',       file: 'Aaah1.mp3' },
+        { label: 'AAAH',             file: 'Aaah2.mp3' },
+        { label: 'SPPTTT SPTTT',     file: 'slippery_noises.mp3' },
+        { label: 'Ghaa SPTTT',       file: 'slippery_gag.mp3' },
+      ]},
+    ]
+  },
+  {
+    id: 'tech', label: '💻 Tech Noises',
+    groups: [
+      { label: 'Tech Sounds', color: '#1a4a8a', sounds: [
+        { label: 'Typing',           file: 'typing-6458.mp3' },
+        { label: 'Click Enter',      file: 'enter-button-mechanical-keyboard-14388.mp3' },
+        { label: 'Right Click',      file: 'rclick-13693.mp3' },
+        { label: 'Coffee Pour',      file: 'pouring-coffee-6743.mp3' },
+        { label: 'Camera',           file: 'camera-13695.mp3' },
+        { label: 'Phone Vibrate',    file: 'smartphone_vibrating_alarm_silent-7040.mp3' },
+        { label: 'Shutdown',         file: 'shut-down-your-computer-142703.mp3' },
+        { label: 'BLEEEEP',          file: 'bleep-41488.mp3' },
+        { label: 'Glitch',           file: 'glitch-sounds-26212.mp3' },
+        { label: 'Level Passed',     file: 'level-passed-143039.mp3' },
+        { label: 'Alarm',            file: 'emergency-alarm-with-reverb-29431.mp3' },
+      ]},
+    ]
+  },
+  {
+    id: 'laughs', label: '😂 Laughing',
+    groups: [
+      { label: 'Laughs & Screams', color: '#5a1a8a', sounds: [
+        { label: 'Tyler Durden Laugh', file: 'DURDEN_LAUGH.mp3' },
+        { label: 'Crowd Laugh',        file: 'laughs-6112.mp3' },
+        { label: 'Hysterical Laugh',   file: 'hysterical-laughter-73517.mp3' },
+        { label: 'Evil Laugh',         file: 'evil-laugh-49831.mp3' },
+        { label: 'Sinister Laugh',     file: 'sinister-laugh-140131.mp3' },
+        { label: 'Agony Scream',       file: 'screams-of-agony-142447.mp3' },
+        { label: 'Wolf Howl',          file: 'wolf-howling-140235.mp3' },
+      ]},
+    ]
+  },
+  {
+    id: 'random', label: '🎲 Random',
+    groups: [
+      { label: 'Random / Annoying', color: '#8a4a10', sounds: [
+        { label: 'Crying Baby',      file: 'BABY_CRY.mp3' },
+        { label: 'Annoying Sound',   file: 'HOHOHO---HOHOHO.mp3' },
+        { label: 'Screaming Goat',   file: 'GOAT-SCREAM.mp3' },
+        { label: 'Nails on a Board', file: 'NIALS-ON-BOARD.mp3' },
+        { label: 'Not Safe',         file: 'creature-horror-voice-you-are-not-safe-vol-001-141760.mp3' },
+        { label: 'Suspense',         file: 'suspend-sound-113941.mp3' },
+        { label: 'Police Siren',     file: 'police-operation-siren-144229.mp3' },
+        { label: 'Ding — Idea!',     file: 'ding-idea-40142.mp3' },
+      ]},
+    ]
+  },
+  {
+    id: 'prez', label: '🏛️ Presidential',
+    groups: [
+      { label: 'Mr. 45', color: '#9a1a1a', sounds: [
+        { label: "There's something wrong with you", file: "Trump Then there's something wrong with you.mp3" },
+        { label: "We don't know what's happening",   file: "Trump We don't know what's happening.mp3" },
+        { label: 'China',                             file: 'Trump_china.mp3' },
+        { label: 'You are the most amazing guy',      file: 'Trump_You are the most amazing guy.mp3' },
+        { label: 'Your organization is terrible',     file: 'Trump_Your_organizations_terrible.mp3' },
+        { label: "You've been mean to me",            file: 'Trump_youve_been_mean_to_me.mp3' },
+        { label: "We don't have victories anymore",   file: "TrumpWe don't have victories anymore.mp3" },
+        { label: 'You are not nice',                  file: 'Trump_Your_not_nice.mp3' },
+        { label: 'MAGA!',                             file: 'Trump_AMERICA_GREAT_AGAIN.mp3' },
+        { label: 'Stupid',                            file: 'Trump-stupid.mp3' },
+        { label: 'USA',                               file: 'Trump-USA.mp3' },
+        { label: 'Yes',                               file: 'Trump-yeses.mp3' },
+        { label: 'Your wife',                         file: 'Trump_your_wife.mp3' },
+      ]},
+      { label: 'Uncle Joe', color: '#1a4a6a', sounds: [
+        { label: "C'mon man",                         file: 'Biden-Cmon-Man.mp3' },
+        { label: 'Come on man (defeated)',             file: 'bIDEN-CMON-MAN2.mp3' },
+        { label: 'Anyway… (Defeated)',                file: 'Biden_defeated_anyway.mp3' },
+        { label: "You're full of shit",               file: 'Biden-full-of-shit.mp3' },
+        { label: 'How many pushups you wanna do?',    file: 'Biden-Pushups.mp3' },
+        { label: "You're getting nervous man…",       file: 'Biden-nervouse-man.mp3' },
+        { label: "You ain't black",                   file: 'BIDEN-You-Aint-Black.mp3' },
+        { label: 'Poor kids are as smart as white kids', file: 'BIDEN_Poor_Kids_vs_White_Kids.mp3' },
+        { label: '180 years in senate',               file: 'BIDEN-Senate-180-Years-Ago.mp3' },
+        { label: 'Truth over facts',                  file: 'Biden-truth-over-facts.mp3' },
+        { label: 'Hairy legs',                        file: 'BIDEN_I_GOT_HAIRY_LEGS.mp3' },
+        { label: 'Hairy legs that change color',      file: 'Biden-Hairy-legs-long.mp3' },
+        { label: 'We hold these truths',              file: 'Biden-we-hold-these-truths.mp3' },
+        { label: 'You control the guy &*#%^ cart',   file: 'Biden-u-control-the-guy.mp3' },
+        { label: 'You stack spaghetti sauce',         file: 'Biden-stack-spagetti-sauce.mp3' },
+        { label: 'Only re-elect Donald Trump',        file: 'Biden-reelect-trump.mp3' },
+        { label: 'I love kids jumping on my lap',     file: 'Biden_kids-on-lap.mp3' },
+        { label: 'Permission to touch',               file: 'Biden-permission-to-touch.mp3' },
+        { label: 'Oiled and lubricated',              file: 'Biden-lubed.mp3' },
+        { label: 'I will veto it',                    file: 'Biden-I-will-veto-it.mp3' },
+        { label: 'Inclusive voter fraud',             file: 'Biden-extensive-F.mp3' },
+        { label: "Can't build a wall high enough",    file: 'Biden-build-a WALL.mp3' },
+      ]},
+      { label: 'Kammy', color: '#2a4a68', sounds: [
+        { label: 'We did it, Joe!',                       file: 'Kammy-We-did-it-joe.mp3' },
+        { label: "You're gonna be the next President!",   file: 'Kammy-your-gonna-be-the-next-pres.mp3' },
+        { label: "I'm Vice President",                    file: 'Kammy-im-vp.mp3' },
+        { label: 'A friend in need is a friend indeed',   file: 'Kammy-a-friend-indeed.mp3' },
+        { label: 'Never let anyone tell you who you are', file: 'Kammy-tell-u-who-you-are.mp3' },
+        { label: 'Privilege of serving with Biden',       file: 'Kammy-serving-with-biden.mp3' },
+        { label: 'No… no… no… no',                       file: 'Kammy-no-no-no.mp3' },
+        { label: "It's Joe Biden; don't talk like a Republican", file: 'Kammy-its-JB.mp3' },
+        { label: "I don't understand the point",          file: 'Kammy-i-dont-understand-the-point.mp3' },
+        { label: 'Biden is one of my most favorite',      file: 'Kammy-favorate-people.mp3' },
+        { label: 'We have to take this seriously',        file: 'Kammy-take-it-seriously.mp3' },
+        { label: 'Children of the community',             file: 'Kammy-children-of-the-community.mp3' },
+        { label: 'You need to get to go',                 file: 'Kammy-you-need-to-get-to-go.mp3' },
+        { label: 'Elections matter',                      file: 'kammy-elections-matter.mp3' },
+        { label: 'Quick Laugh',                           file: 'Kammy-laugh-slap.mp3' },
+        { label: 'Long Laugh 1',                          file: 'Kammy-laugh-long.mp3' },
+        { label: 'Long Laugh 2',                          file: 'Kammy-laugh-long2.mp3' },
+        { label: 'Long Laugh 3',                          file: 'Kammy-laugh-long3.mp3' },
+        { label: 'Long Laugh 4',                          file: 'Kammy-laugh4.mp3' },
+      ]},
+    ]
+  },
+  {
+    id: 'film', label: '🎬 Film / TV',
+    groups: [
+      { label: 'Film', color: '#2a6a20', sounds: [
+        { label: "C'Lo Green: Fuck You",                   file: 'Fuck-you.mp3' },
+        { label: 'Pulp Fiction: STFU!',                    file: 'Shut-fuck-up.mp3' },
+        { label: 'Tropic Thunder: Fuck Your Face',         file: 'fuck_you_face.mp3' },
+        { label: 'Suck my D, B. F U',                     file: 'smdbfu.mp3' },
+        { label: 'Zoolander: SHUT UP!',                    file: 'SHUT-UP.mp3' },
+        { label: 'Wedding Singer: You a Bitch',            file: 'you_a_bitch.mp3' },
+        { label: 'You Stupid Cunt',                        file: 'ysf_cunt.mp3' },
+        { label: 'Joe Pesci: WTF Is This POS',             file: 'wtf-IS-THIS-POS.mp3' },
+        { label: 'Anchorman: Smelly Pirate Hooker',        file: 'smelly_pirate_hooker.mp3' },
+        { label: 'Zoolander: Hot Little Potato',           file: 'hot-little-potato.mp3' },
+        { label: 'Zoolander: Crazy Pills!',                file: 'crazy-pills.mp3' },
+        { label: 'Zoolander: NOTHING!',                    file: 'NOTHING.mp3' },
+        { label: 'Billy Madison: Insanely Stupid',         file: 'Insanely-stupid.mp3' },
+        { label: 'Step Brothers: Best Friends!?',          file: 'best-freinds.mp3' },
+        { label: "40yr Old Virgin: Take That as Disrespect", file: 'take-as-disrepec.mp3' },
+        { label: 'Where all the white women at!?',         file: 'where-all-the-white-women.mp3' },
+        { label: 'Jay & SB: A-hole Licked',               file: 'fat-manss-asshole.mp3' },
+      ]},
+      { label: 'TV', color: '#6a5810', sounds: [
+        { label: 'In Living Color: Mission Denied Sailor', file: 'Mission_denied.mp3' },
+        { label: 'In Living Color: Touch Me In The Morn',  file: 'touch_me_in_the_mornin.mp3' },
+        { label: 'Mr. Slave: Painful',                     file: 'gee-chri-painful.mp3' },
+        { label: 'Mr. Slave: Bored',                       file: 'gee-cgri-board.mp3' },
+        { label: 'Mr. Slave: Sympathetic',                 file: 'gee-gcri-ssympathetic.mp3' },
+        { label: 'Mrs. Garrison: Scissor Me Timbers!',     file: 'scissor_me_timbers.mp3' },
+        { label: 'MJ: Ow!',                               file: 'MJ_ow.mp3' },
+        { label: 'MJ: Whooo!',                            file: 'MJ_whooo.mp3' },
+        { label: 'Ooo.. Alright! (Ronny)',                 file: 'ronny_oooh.mp3' },
+        { label: 'Yeah Buddy! (Ronny)',                    file: 'ronny_yeah_buddy.mp3' },
+        { label: "James Brown: Hey! I Feel Good",          file: 'I_Feel_good.mp3' },
+        { label: "Greta: How Dare You!?",                  file: 'How-dare-you.mp3' },
+        { label: "Breaking Bad: He Can't Keep Getting Away With It!", file: 'Cant_keep_getting_away.mp3' },
+        { label: "Dave Chappelle: I Want Some Crack",      file: 'crack.mp3' },
+        { label: 'Gaaay!',                                 file: 'gaaay.mp3' },
+      ]},
+      { label: 'TikTok / Internet', color: '#6a1a6a', sounds: [
+        { label: "I'm in the Ghetto",          file: 'im_in_gehtto.mp3' },
+        { label: "Deez Ho's",                  file: 'deez_hos.mp3' },
+        { label: 'From Da Ghetto',             file: 'from_da_ghetto.mp3' },
+        { label: 'Chip Song',                  file: 'chip_song.mp3' },
+        { label: "I Ain't Gay No More",        file: 'i_aint_gay.mp3' },
+        { label: 'Identity Rant',              file: 'i-identify-as.mp3' },
+        { label: 'Jewish',                     file: 'jewish_n.mp3' },
+        { label: 'Apology Lunch',              file: 'apology-lunch.mp3' },
+        { label: "What's Up White People",     file: 'whats-up-white-peolpe.mp3' },
+        { label: 'Scream Progressive: I Hate You!', file: 'lib_screaming_i-hate-you.mp3' },
+        { label: 'Step Sister Trust',          file: 'step_sister_trust.mp3' },
+        { label: 'Best Big Bro',               file: 'best_big_brother.mp3' },
+        { label: 'Porn Hub',                   file: 'pornhub-community-intro-1.mp3' },
+      ]},
+    ]
+  },
+  {
+    id: 'yesno', label: '✅ Yes / No',
+    groups: [
+      { label: 'Affirmations', color: '#1a6a5a', sounds: [
+        { label: 'Yaaas',               file: 'yaaas-38411.mp3' },
+        { label: 'Yes!',                file: 'triumphant-yes-x2-103141.mp3' },
+        { label: 'Oh Yes',              file: 'oh-yes-85949.mp3' },
+        { label: 'Yes Yes Yes Yesss',   file: 'letterkenny_yes.mp3' },
+        { label: 'Ah Fuck, Aaah Fuck',  file: 'letterkenny_fuck_yeah.mp3' },
+        { label: 'Aha',                 file: 'high-pitched-aha-103125.mp3' },
+        { label: 'Sing Oh Yeah',        file: 'ohoh-yeh-91690.mp3' },
+        { label: 'Cool Oh Yeah',        file: 'oh-yeah-sound-effect-14-11091.mp3' },
+        { label: 'Yeah',                file: 'shouting-yeah-7043.mp3' },
+        { label: 'Yeah Boy!',           file: 'yeah-boy-114748.mp3' },
+        { label: 'MMMHHH',              file: 'affirmative-3x-47602.mp3' },
+      ]},
+    ]
+  },
+];
+
+// ─────────────────────────────────────────────
+//  Audio
+// ─────────────────────────────────────────────
+function playSound(file, btn) {
+  const audio = new Audio('sounds/' + encodeURIComponent(file));
+  audio.play().catch(() => {});
+  btn.classList.remove('playing');
+  void btn.offsetWidth; // reflow to restart animation
+  btn.classList.add('playing');
+  audio.addEventListener('ended', () => btn.classList.remove('playing'));
+}
+
+// ─────────────────────────────────────────────
+//  Build UI
+// ─────────────────────────────────────────────
+function makeBtn(sound, color) {
+  const b = document.createElement('button');
+  b.className = 'btn';
+  b.style.background = color;
+  b.textContent = sound.label;
+  b.title = sound.file;
+  b.addEventListener('click', () => playSound(sound.file, b));
+  return b;
+}
+
+function makeGroup(group, wide = false) {
+  const wrap = document.createElement('div');
+  wrap.className = 'group' + (wide ? ' wide' : '');
+  const lbl = document.createElement('div');
+  lbl.className = 'group-label';
+  lbl.textContent = group.label;
+  wrap.appendChild(lbl);
+  group.sounds.forEach(s => wrap.appendChild(makeBtn(s, group.color)));
+  return wrap;
+}
+
+// Build tabs nav
+const tabsEl = document.getElementById('tabs');
+const panelsEl = document.getElementById('panels');
+
+TABS.forEach((tab, i) => {
+  // Tab button
+  const t = document.createElement('div');
+  t.className = 'tab' + (i === 0 ? ' active' : '');
+  t.textContent = tab.label;
+  t.dataset.id = tab.id;
+  t.addEventListener('click', () => switchTab(tab.id));
+  tabsEl.appendChild(t);
+
+  // Panel
+  const panel = document.createElement('div');
+  panel.className = 'tab-panel' + (i === 0 ? ' active' : '');
+  panel.id = 'panel-' + tab.id;
+  const groups = document.createElement('div');
+  groups.className = 'groups';
+  const wide = tab.groups.length === 1;
+  tab.groups.forEach(g => groups.appendChild(makeGroup(g, wide)));
+  panel.appendChild(groups);
+  panelsEl.appendChild(panel);
+});
+
+function switchTab(id) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.id === id));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + id));
+  document.getElementById('search').value = '';
+  document.getElementById('search-results').classList.remove('visible');
+  panelsEl.style.display = '';
+}
+
+// ─────────────────────────────────────────────
+//  Search
+// ─────────────────────────────────────────────
+const searchEl = document.getElementById('search');
+const resultsEl = document.getElementById('search-results');
+
+searchEl.addEventListener('input', () => {
+  const q = searchEl.value.trim().toLowerCase();
+  resultsEl.innerHTML = '';
+
+  if (!q) {
+    resultsEl.classList.remove('visible');
+    panelsEl.style.display = '';
+    return;
+  }
+
+  panelsEl.style.display = 'none';
+  resultsEl.classList.add('visible');
+
+  TABS.forEach(tab => {
+    const hits = [];
+    tab.groups.forEach(group => {
+      group.sounds.forEach(s => {
+        if (s.label.toLowerCase().includes(q)) hits.push({ s, color: group.color });
+      });
+    });
+    if (!hits.length) return;
+
+    const sec = document.createElement('div');
+    sec.className = 'search-hit-group';
+    const h = document.createElement('h3');
+    h.textContent = tab.label;
+    sec.appendChild(h);
+    const row = document.createElement('div');
+    row.className = 'groups';
+    const grp = document.createElement('div');
+    grp.className = 'group wide';
+    hits.forEach(({ s, color }) => grp.appendChild(makeBtn(s, color)));
+    row.appendChild(grp);
+    sec.appendChild(row);
+    resultsEl.appendChild(sec);
+  });
+
+  if (!resultsEl.children.length) {
+    resultsEl.innerHTML = '<p style="color:var(--muted);padding:20px 0">No sounds matched "' + q + '"</p>';
+  }
+});
+</script>
+</body>
+</html>

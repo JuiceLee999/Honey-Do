@@ -1,4 +1,6 @@
 node_modules/
+soundboard/sounds/
+soundboard/images/
 db/*.db
 db/*.db-shm
 db/*.db-wal
