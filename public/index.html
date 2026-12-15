@@ -1378,11 +1378,15 @@ async function resetSubmit() {
     if (!res.ok) { errEl.textContent = data.error || 'Something went wrong'; return; }
     // Clear ?reset= from URL without reload
     history.replaceState(null, '', window.location.pathname);
-    localStorage.setItem('homeworks_token', data.token);
-    currentUserEmail = data.email;
-    document.getElementById('header-email').textContent = data.email;
-    hideAuthScreen();
-    await loadAppData();
+    // Password changed: old sessions are revoked, so go back to sign in
+    window._resetToken = null;
+    localStorage.removeItem('homeworks_token');
+    document.getElementById('auth-new-password').value = '';
+    document.getElementById('auth-reset-confirm').value = '';
+    showLoginView();
+    document.getElementById('auth-email').value = data.email;
+    errEl.style.color = 'var(--green)';
+    errEl.textContent = 'Password updated — please sign in.';
   } catch {
     errEl.textContent = 'Could not connect to server';
   } finally {
@@ -1400,6 +1404,7 @@ async function authSubmit() {
   const btn = document.getElementById('btn-auth-submit');
 
   errEl.textContent = '';
+  errEl.style.color = '';
   if (!email) { errEl.textContent = 'Email is required'; return; }
   if (!password) { errEl.textContent = 'Password is required'; return; }
   if (isRegister) {
