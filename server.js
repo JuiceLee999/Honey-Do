@@ -8,34 +8,17 @@ const path = require('path');
 const fs = require('fs');
 const rateLimit = require('express-rate-limit');
 const helmet = require('helmet');
-const https = require('https');
+const nodemailer = require('nodemailer');
 
-function sendBrevoEmail({ to, subject, text, html }) {
-  return new Promise((resolve, reject) => {
-    const body = Buffer.from(JSON.stringify({
-      sender:      { name: 'Honey-Do', email: process.env.EMAIL_FROM },
-      to:          [{ email: to }],
-      subject,
-      textContent: text,
-      htmlContent: html,
-    }));
-    const req = https.request({
-      hostname: 'api.brevo.com',
-      path:     '/v3/smtp/email',
-      method:   'POST',
-      headers:  { 'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json', 'Content-Length': body.length },
-    }, res => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => res.statusCode < 300 ? resolve() : reject(new Error(`Brevo ${res.statusCode}: ${data}`)));
-    });
-    req.on('error', reject);
-    req.write(body);
-    req.end();
-  });
-}
+const mailer = nodemailer.createTransport({
+  host:   process.env.EMAIL_HOST,
+  port:   Number(process.env.EMAIL_PORT) || 2525, // 465/587 are blocked on this server
+  secure: process.env.EMAIL_SECURE === 'true',
+  auth:   { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
+});
 
 const app = express();
+app.set('trust proxy', 'loopback'); // nginx is local; gives rate limiters the visitor's real IP
 const PORT = process.env.PORT || 3000;
 const DB_DIR = path.join(__dirname, 'db');
 const DB_PATH = path.join(DB_DIR, 'homeworks.db');
@@ -111,13 +94,13 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc:  ["'self'"],
-      scriptSrc:     ["'self'", "'unsafe-inline'"],
+      scriptSrc:     ["'self'", "'unsafe-inline'", "https://challenges.cloudflare.com"],
       scriptSrcAttr: ["'unsafe-inline'"],
       styleSrc:    ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc:     ["https://fonts.gstatic.com"],
       imgSrc:      ["'self'", "data:", "blob:"],
       connectSrc:  ["'self'"],
-      frameSrc:    ["'none'"],
+      frameSrc:    ["https://challenges.cloudflare.com"],
       objectSrc:   ["'none'"],
       baseUri:     ["'self'"],
     }
@@ -126,6 +109,8 @@ app.use(helmet({
 app.use(express.json({ limit: '10mb' }));
 
 const BASE = process.env.BASE_PATH || '/hp';
+// Reset links in emails use this fixed address, never request headers (those can be faked).
+const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://juicyware.us') + BASE;
 const router = express.Router();
 router.use(express.static(path.join(__dirname, 'public')));
 
@@ -165,8 +150,39 @@ function verifyToken(req, res, next) {
 
 function isValidEmail(s) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s); }
 
+// ── Turnstile (bot check) ─────────────────────────────────────────────────────
+const TURNSTILE_HOSTNAMES = new Set(
+  (process.env.TURNSTILE_HOSTNAMES || '').split(',').map(h => h.trim()).filter(Boolean)
+);
+
+// Rejects the request unless it carries a valid, unused token for this action.
+const requireTurnstile = action => async (req, res, next) => {
+  const reject = () => res.status(403).json({ error: 'Bot check failed — please try again.' });
+  const token = (req.body || {})['cf-turnstile-response'];
+  if (typeof token !== 'string' || !token || token.length > 2048) return reject();
+
+  let result;
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      signal: AbortSignal.timeout(10000),
+      body: new URLSearchParams({ secret: process.env.TURNSTILE_SECRET || '', response: token }),
+    });
+    if (!r.ok) throw new Error(`siteverify ${r.status}`);
+    result = await r.json();
+  } catch (err) {
+    console.error('Turnstile check failed:', err.message);
+    return reject();
+  }
+  if (result.success !== true || result.action !== action || !TURNSTILE_HOSTNAMES.has(result.hostname)) {
+    console.warn('Turnstile rejected:', action, result.action, result.hostname, result['error-codes']);
+    return reject();
+  }
+  next();
+};
+
 // ── Auth routes ──────────────────────────────────────────────────────────────
-router.post('/api/register', authLimiter, async (req, res) => {
+router.post('/api/register', authLimiter, requireTurnstile('register'), async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !isValidEmail(email)) return res.status(400).json({ error: 'Valid email required' });
   if (!password || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
@@ -191,7 +207,7 @@ router.post('/api/register', authLimiter, async (req, res) => {
   res.json({ token, email });
 });
 
-router.post('/api/login', authLimiter, async (req, res) => {
+router.post('/api/login', authLimiter, requireTurnstile('login'), async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
 
@@ -212,7 +228,7 @@ router.post('/api/logout', verifyToken, (req, res) => {
 
 // ── Password reset routes ─────────────────────────────────────────────────────
 
-router.post('/api/forgot-password', resetLimiter, async (req, res) => {
+router.post('/api/forgot-password', resetLimiter, requireTurnstile('forgot-password'), async (req, res) => {
   const { email } = req.body || {};
   if (!email || !isValidEmail(email)) return res.status(400).json({ error: 'Valid email required' });
 
@@ -225,11 +241,10 @@ router.post('/api/forgot-password', resetLimiter, async (req, res) => {
     db.prepare('DELETE FROM password_resets WHERE user_id = ?').run([user.id]);
     db.prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run([tokenHash, user.id, expiresAt]);
 
-    const proto    = req.headers['x-forwarded-proto'] || req.protocol;
-    const host     = req.headers['x-forwarded-host']  || req.get('host');
-    const resetUrl = `${proto}://${host}${BASE}?reset=${rawToken}`;
+    const resetUrl = `${PUBLIC_URL}?reset=${rawToken}`;
 
-    sendBrevoEmail({
+    mailer.sendMail({
+      from:    process.env.EMAIL_FROM,
       to:      email,
       subject: 'Password reset — Honey-Do',
       text:    `You requested a password reset for your Honey-Do account.\n\nClick the link below to set a new password. This link expires in 1 hour.\n\n${resetUrl}\n\nIf you didn't request this, ignore this email.`,

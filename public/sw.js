@@ -1,4 +1,4 @@
-const CACHE_NAME = 'honey-do-v1.5.8';
+const CACHE_NAME = 'honey-do-v1.5.9';
 const APP_SHELL = ['/hp/', '/hp/manifest.json'];
 
 self.addEventListener('install', event => {
@@ -21,6 +21,7 @@ self.addEventListener('fetch', event => {
   // Only cache GET requests for app shell files; pass API calls through
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
+  if (url.origin !== self.location.origin) return; // let the browser load other sites' files itself
   if (url.pathname.startsWith('/hp/api/')) return;
 
   event.respondWith(
