@@ -18,6 +18,7 @@ const mailer = nodemailer.createTransport({
 });
 
 const app = express();
+app.set('trust proxy', 'loopback'); // nginx is local; gives rate limiters the visitor's real IP
 const PORT = process.env.PORT || 3000;
 const DB_DIR = path.join(__dirname, 'db');
 const DB_PATH = path.join(DB_DIR, 'homeworks.db');
@@ -108,6 +109,8 @@ app.use(helmet({
 app.use(express.json({ limit: '10mb' }));
 
 const BASE = process.env.BASE_PATH || '/hp';
+// Reset links in emails use this fixed address, never request headers (those can be faked).
+const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://juicyware.us') + BASE;
 const router = express.Router();
 router.use(express.static(path.join(__dirname, 'public')));
 
@@ -207,9 +210,7 @@ router.post('/api/forgot-password', resetLimiter, async (req, res) => {
     db.prepare('DELETE FROM password_resets WHERE user_id = ?').run([user.id]);
     db.prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run([tokenHash, user.id, expiresAt]);
 
-    const proto    = req.headers['x-forwarded-proto'] || req.protocol;
-    const host     = req.headers['x-forwarded-host']  || req.get('host');
-    const resetUrl = `${proto}://${host}${BASE}?reset=${rawToken}`;
+    const resetUrl = `${PUBLIC_URL}?reset=${rawToken}`;
 
     mailer.sendMail({
       from:    process.env.EMAIL_FROM,
