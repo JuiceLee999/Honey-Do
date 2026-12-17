@@ -612,6 +612,7 @@ mark { background: var(--yellow-light); color: var(--ink); border-radius: 1px; p
         <input type="password" id="auth-reset-confirm" placeholder="Repeat new password" autocomplete="new-password" />
       </div>
     </div>
+    <div id="auth-turnstile" style="margin-bottom:12px"></div>
     <button class="btn-auth-submit" id="btn-auth-submit" onclick="authSubmit()">Sign In →</button>
     <div class="auth-forgot-link" id="auth-forgot-link">
       <a href="#" onclick="showForgotView();return false">Forgot password?</a>
@@ -1276,13 +1277,42 @@ function authFetch(url, opts = {}) {
 
 function showAuthScreen() {
   document.getElementById('auth-screen').style.display = 'flex';
+  mountTurnstile();
 }
 
 function hideAuthScreen() {
   document.getElementById('auth-screen').style.display = 'none';
+  mountTurnstile(); // screen is hidden, so this just removes the widget
 }
 
 let authView = 'login';
+
+// Turnstile bot check: one widget, re-rendered for whichever auth view is showing
+const TURNSTILE_ACTIONS = { login: 'login', register: 'register', forgot: 'forgot-password' };
+const TURNSTILE_WAIT_MSG = 'Bot check not finished — wait a moment and try again, or refresh the page.';
+let turnstileId = null;
+
+function mountTurnstile() {
+  if (!window.turnstile) return; // script not loaded yet; its onload calls this again
+  if (turnstileId !== null) { turnstile.remove(turnstileId); turnstileId = null; }
+  const action = TURNSTILE_ACTIONS[authView];
+  if (!action || getComputedStyle(document.getElementById('auth-screen')).display === 'none') return;
+  const box = document.getElementById('auth-turnstile');
+  turnstileId = turnstile.render(box, {
+    sitekey: '0x4AAAAAAG0QnoM0zW3ecNUr',
+    action,
+    size: box.clientWidth < 300 ? 'compact' : 'flexible',
+  });
+}
+
+function getTurnstileToken() {
+  return (window.turnstile && turnstileId !== null && turnstile.getResponse(turnstileId)) || '';
+}
+
+// Tokens are single-use, so get a new one after every attempt
+function resetTurnstile() {
+  if (window.turnstile && turnstileId !== null) turnstile.reset(turnstileId);
+}
 
 function switchAuthTab(tab) {
   authView = tab;
@@ -1299,6 +1329,7 @@ function switchAuthTab(tab) {
   document.getElementById('btn-auth-submit').textContent = isRegister ? 'Create Account →' : 'Sign In →';
   document.getElementById('auth-error').textContent = '';
   document.getElementById('auth-password').setAttribute('autocomplete', isRegister ? 'new-password' : 'current-password');
+  mountTurnstile();
 }
 
 function showLoginView() {
@@ -1317,6 +1348,7 @@ function showForgotView() {
   document.getElementById('auth-forgot-link').style.display = 'none';
   document.getElementById('btn-auth-submit').textContent = 'Send Reset Link →';
   document.getElementById('auth-error').textContent = '';
+  mountTurnstile();
 }
 
 function showResetView(token) {
@@ -1331,6 +1363,7 @@ function showResetView(token) {
   document.getElementById('auth-forgot-link').style.display = 'none';
   document.getElementById('btn-auth-submit').textContent = 'Set New Password →';
   document.getElementById('auth-error').textContent = '';
+  mountTurnstile();
 }
 
 async function forgotSubmit() {
@@ -1339,13 +1372,18 @@ async function forgotSubmit() {
   const btn = document.getElementById('btn-auth-submit');
   errEl.textContent = '';
   if (!email) { errEl.textContent = 'Email is required'; return; }
+  errEl.style.color = '';
+  const botToken = getTurnstileToken();
+  if (!botToken) { errEl.textContent = TURNSTILE_WAIT_MSG; return; }
   btn.disabled = true;
   try {
-    await fetch(BASE + '/api/forgot-password', {
+    const res = await fetch(BASE + '/api/forgot-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, 'cf-turnstile-response': botToken }),
     });
+    const data = await res.json();
+    if (!res.ok) { errEl.textContent = data.error || 'Something went wrong'; return; }
     errEl.style.color = 'var(--green)';
     errEl.textContent = 'If that email is registered, a reset link has been sent.';
     btn.style.display = 'none';
@@ -1354,6 +1392,7 @@ async function forgotSubmit() {
     errEl.textContent = 'Request failed — please try again.';
   } finally {
     btn.disabled = false;
+    resetTurnstile();
   }
 }
 
@@ -1413,12 +1452,14 @@ async function authSubmit() {
     if (password !== confirm) { errEl.textContent = 'Passwords do not match'; return; }
   }
 
+  const botToken = getTurnstileToken();
+  if (!botToken) { errEl.textContent = TURNSTILE_WAIT_MSG; return; }
   btn.disabled = true;
   try {
     const res = await fetch(BASE + (isRegister ? '/api/register' : '/api/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ email, password, 'cf-turnstile-response': botToken })
     });
     const data = await res.json();
     if (!res.ok) { errEl.textContent = data.error || 'Something went wrong'; return; }
@@ -1434,6 +1475,7 @@ async function authSubmit() {
     errEl.textContent = 'Could not connect to server';
   } finally {
     btn.disabled = false;
+    resetTurnstile();
   }
 }
 
@@ -3182,5 +3224,6 @@ document.getElementById('btn-onboard-skip').addEventListener('click', closeOnboa
 document.getElementById('btn-filter-toggle').addEventListener('click', toggleFilters);
 
 </script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=mountTurnstile" async defer></script>
 </body>
 </html>
